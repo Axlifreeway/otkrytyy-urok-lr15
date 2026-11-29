@@ -194,15 +194,7 @@ export const VIEW_REF = [
     'CREATE VIEW v_young AS\nSELECT id, name, age FROM crew WHERE age < 30\nWITH CHECK OPTION;   -- INSERT/UPDATE с age >= 30 через него — отказ',
   ],
   ['Право только на представление', 'GRANT SELECT ON crewdb.v_crew_city TO crew_reader;   -- на crew права нет'],
-  ['Переименовать', 'ALTER VIEW v_crew_city RENAME TO v_crew_town;'],
-  [
-    'Посчитать только часть строк группы',
-    'SELECT city, count(*) AS all_crew,\n  count(*) FILTER (WHERE age < 30) AS young\nFROM crew GROUP BY city;',
-  ],
-  [
-    'Представления из каталога',
-    "SELECT table_name FROM information_schema.views\nWHERE table_schema = 'crewdb';   -- столбцы: information_schema.columns",
-  ],
+  ['Право менять через представление', 'GRANT UPDATE ON crewdb.v_crew_city TO crew_reader;'],
   [
     'Материализованное — хранит ответ',
     'CREATE MATERIALIZED VIEW mv_city AS\nSELECT city, count(*) AS n FROM crew GROUP BY city;\nREFRESH MATERIALIZED VIEW mv_city;   -- пересчитать',
@@ -230,7 +222,6 @@ export const WINDOW_REF = [
     'Первые N в каждой группе — через подзапрос',
     'SELECT city, name FROM (\n  SELECT city, name,\n    row_number() OVER (PARTITION BY city ORDER BY age DESC) AS n\n  FROM crew\n) t\nWHERE n <= 2;   -- в WHERE самого запроса окна ещё нет',
   ],
-  ['Рамка до конца окна', 'last_value(name) OVER (ORDER BY age\n  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)'],
   ['Порядок вычисления', 'FROM → WHERE → GROUP BY → HAVING → окна (OVER) → SELECT → ORDER BY'],
 ];
 
