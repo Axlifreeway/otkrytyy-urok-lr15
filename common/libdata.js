@@ -131,7 +131,7 @@ export function makeData(seed) {
   const busy = BK[r.int(0, BK.length - 1)].author_id;
   // роли ЛР-24 и ЛР-25: читатель, группа без входа и библиотекарь (имена — по номеру варианта)
   const nn = pad(seed % 100);
-  return {seed, AU, BK, RD, LN, busy, role: `s${nn}_reader`, staff: `s${nn}_staff`, librarian: `s${nn}_librarian`};
+  return {seed, AU, BK, RD, LN, busy, role: `s${nn}_reader`, staff: `s${nn}_staff`, librarian: `s${nn}_librarian`, guest: `s${nn}_guest`};
 }
 
 export const SCHEMA = `
@@ -178,7 +178,7 @@ const dropRole = role =>
   `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN EXECUTE 'DROP OWNED BY ${role}'; EXECUTE 'DROP ROLE ${role}'; END IF; END $$;\n`;
 export function baseSql(D) {
   return (
-    [D.role, D.staff, D.librarian].filter(Boolean).map(dropRole).join('') +
+    [D.role, D.staff, D.librarian, D.guest].filter(Boolean).map(dropRole).join('') +
     SCHEMA +
     '\n' +
     rows('author', ['id', 'full_name', 'country'], D.AU) +
