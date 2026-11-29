@@ -485,27 +485,16 @@ test('ЛР-24: 20 обычных и 10 сверхсложных — цепочк
     assert.equal(L.filter(l => l.sup).length, 10);
     const got = await chain(D, L, ['42501', '28000']);
     // отказы под ролью — там, где задуманы
-    for (const k of ['deny', 'updcol', 'insgrant', 'libcheck']) assert.ok(got[k].errs.includes('42501'), `${s} ${k}: нужен отказ прав`);
-    assert.deepEqual(
-      got.canread.rows.map(r => [r.tablename, r.can_read]),
-      [
-        ['author', false],
-        ['book', true],
-        ['loan', true],
-        ['reader', false],
-      ],
-      `${s}: loan — через группу, reader — только столбцы`,
-    );
-    assert.deepEqual(
-      got.whoreads.rows.map(r => r.grantee),
-      [D.librarian, D.role],
-    );
-    assert.deepEqual(
-      got.summary.rows.map(r => `${r.table_name}: ${r.privileges}`),
-      ['book: SELECT', 'genre: SELECT', 'loan: INSERT'],
-    );
+    for (const k of ['deny', 'updcol', 'insgrant', 'libcheck', 'libcols', 'guest', 'kick', 'audit'])
+      assert.ok(got[k].errs.includes('42501'), `${s} ${k}: нужен отказ прав`);
+    // сверхсложные — только команды обычных уровней: ни функций, ни системных каталогов
+    for (const l of L.filter(l => l.sup)) assert.ok(!l.ask, `${l.key}: запрос к каталогу`);
+    const roles = (
+      await db.query(`SELECT rolname FROM pg_roles WHERE rolname LIKE 's${String(s % 100).padStart(2, '0')}_%' ORDER BY 1`)
+    ).rows.map(r => r.rolname);
+    assert.deepEqual(roles, [D.guest, D.librarian, D.role], `${s}: группа удалена, остальные на месте`);
   }
-  // база снова собирается, когда роли и права по умолчанию уже есть (уровень заново)
+  // база снова собирается, когда роли уже есть (уровень заново)
   await db.exec(baseSql(makeData(147)));
 });
 

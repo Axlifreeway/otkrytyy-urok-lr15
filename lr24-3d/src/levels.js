@@ -1,7 +1,8 @@
 // ЛР-24 · «Защита данных: права доступа и резервная копия» — роль, GRANT и REVOKE, проверка прав под ролью,
 // права на столбцы и на запись без чтения, групповая роль, закрытый вход, копия схемы pg_dump, переименование,
 // восстановление psql -f, сверка и удаление старой схемы. После контрольного — 10 сверхсложных: роль библиотекаря,
-// права через группу, права по умолчанию для новых таблиц, вторая копия, срок действия роли, удаление группы, права из каталога.
+// сузить право до столбцов, право через группу, новый член группы, права на новую таблицу, вторая копия, исключить
+// из группы, удалить группу, отобрать забытое право. Только команды обычных уровней — в новых сочетаниях.
 // В браузере одна база: «подключиться под ролью» — \c library роль (или SET ROLE), вернуться — \c library postgres.
 // pg_dump и psql -f пульт выполняет сам (common/qlab.js): копия строится по каталогу базы, файл можно открыть.
 import {restoreSql} from '../../common/libdata.js';
@@ -32,6 +33,7 @@ export function levels(D) {
   const R = D.role,
     S = D.staff,
     LB = D.librarian,
+    GS = D.guest,
     pass = 'Rd-2026-x';
   // числа варианта: читатель, которому меняют телефон, новая выдача, выдача на руках (её возвращает библиотекарь)
   const rid = (D.seed % 14) + 1,
@@ -515,18 +517,19 @@ export function levels(D) {
       ok: 'Схема восстановлена из копии вместе с правами, старая — удалена.',
     },
     // ═══════════════════════════════ сверхсложные: без подсказок, после контрольного
+    // Только команды обычных уровней (CREATE ROLE, GRANT, REVOKE, права на столбцы, группа, \c, pg_dump) — в новых сочетаниях.
     {
       sup: true,
       key: 'librarian',
       title: 'Роль библиотекаря',
       lab: 'сверхсложный · набор прав под должность',
-      text: `Библиотекарь читает всю схему library, записывает и исправляет выдачи (loan), но не удаляет их. Заведите ему роль ${LB} со входом по паролю и выдайте ровно эти права — не перечисляя таблицы для чтения по одной.`,
+      text: `Библиотекарь читает все четыре таблицы схемы library (author, book, reader, loan), записывает и исправляет выдачи (loan), но не удаляет их. Заведите ему роль ${LB} со входом по паролю и выдайте ровно эти права.`,
       q: 'Какие права нужны библиотекарю?',
-      goals: [`Роль ${LB}: вход по паролю`, 'Чтение — всех таблиц схемы', 'loan: INSERT и UPDATE, без DELETE'],
+      goals: [`Роль ${LB}: вход по паролю`, 'Чтение — всех четырёх таблиц', 'loan: INSERT и UPDATE, без DELETE'],
       ref: [
         `CREATE ROLE ${LB} LOGIN PASSWORD 'Lb-2026-x'`,
         `GRANT USAGE ON SCHEMA library TO ${LB}`,
-        `GRANT SELECT ON ALL TABLES IN SCHEMA library TO ${LB}`,
+        `GRANT SELECT ON library.author, library.book, library.reader, library.loan TO ${LB}`,
         `GRANT INSERT, UPDATE ON library.loan TO ${LB}`,
       ],
       check: 'tx',
@@ -543,9 +546,9 @@ export function levels(D) {
         for (const p of ['INSERT', 'UPDATE']) if (!(await priv(c, LB, 'loan', p))) miss.push(`${p} на loan`);
         return miss.length
           ? {wait: `Не хватает: ${miss.join(', ')}.`}
-          : {ok: true, note: `${LB}: SELECT на все таблицы · INSERT, UPDATE на loan`};
+          : {ok: true, note: `${LB}: SELECT на четыре таблицы · INSERT, UPDATE на loan`};
       },
-      ok: 'GRANT … ON ALL TABLES IN SCHEMA выдаёт право на все таблицы, которые есть в схеме сейчас. DELETE не выдан — удалить выдачу библиотекарь не сможет.',
+      ok: 'Права подобраны под должность: читать всё, записывать выдачи, но не удалять их.',
     },
     {
       sup: true,
@@ -574,12 +577,48 @@ export function levels(D) {
     },
     {
       sup: true,
+      key: 'libcols',
+      title: 'Библиотекарю телефоны не нужны',
+      lab: 'сверхсложный · заменить право на таблицу правом на столбцы',
+      text: `Библиотекарь читает reader целиком — вместе с телефонами. Оставьте ему чтение reader без столбца phone (id, full_name, card) и докажите под его ролью: имена и билеты читаются, телефоны — отказ.`,
+      q: 'Как сузить уже выданное право до части столбцов?',
+      goals: [`${LB}: reader — только id, full_name, card`, 'Под ролью: имена и билеты — строки', 'Под ролью: phone — отказ'],
+      ref: [`REVOKE SELECT ON library.reader FROM ${LB}`, `GRANT SELECT (id, full_name, card) ON library.reader TO ${LB}`],
+      sol: [
+        `REVOKE SELECT ON library.reader FROM ${LB}`,
+        `GRANT SELECT (id, full_name, card) ON library.reader TO ${LB}`,
+        `\\c library ${LB}`,
+        'SELECT id, full_name, card FROM reader',
+        'SELECT phone FROM reader',
+      ],
+      check: 'tx',
+      allow: ALLOW,
+      verify: async c => {
+        if (await colPriv(c, LB, 'phone'))
+          return c.trail.length ? {wait: `${LB} пока видит телефоны: право на всю reader ещё не отобрано.`} : null;
+        const miss = [];
+        for (const col of ['id', 'full_name', 'card']) if (!(await colPriv(c, LB, col))) miss.push(col);
+        if (miss.length) return {wait: `Телефоны закрыты, но закрылось и лишнее: верните ${LB} чтение ${miss.join(', ')}.`};
+        const T = c.trail.filter(x => x.kind === 'SELECT' && x.role === LB && x.table === 'reader');
+        const yes = T.find(x => !x.code),
+          no = T.find(x => x.code === '42501');
+        if (yes && no) return {ok: true, note: 'id, full_name, card — читаются · phone — permission denied'};
+        return {
+          wait: yes
+            ? 'Имена читаются. Теперь под ролью попробуйте телефоны.'
+            : `Права настроены. Проверьте под ${LB}: имена — читаются, телефоны — отказ.`,
+        };
+      },
+      ok: 'Право на всю таблицу сначала отбирают, потом выдают на нужные столбцы: иначе широкое право перекрывает узкое.',
+    },
+    {
+      sup: true,
       key: 'viagroup',
       title: 'Чтение — через группу',
       lab: 'сверхсложный · заменить прямое право групповым',
       // группе staff права на восстановленную схему выдаются здесь: у начавших до её появления она создана после копии
       pre: [`GRANT USAGE ON SCHEMA library TO ${S}`, `GRANT SELECT ON library.loan TO ${S}`],
-      text: `Группа ${S} читает выдачи. Пусть библиотекарь читает loan не своим правом, а как член этой группы: прямое SELECT на loan у ${LB} убрать. Докажите под ролью библиотекаря, что выдачи по-прежнему читаются.`,
+      text: `Группа ${S} читает выдачи. Пусть библиотекарь читает loan не своим правом, а как член этой группы: своё SELECT на loan у ${LB} уберите. Докажите под ролью библиотекаря, что выдачи по-прежнему читаются.`,
       q: 'Как перевести право с человека на группу?',
       goals: [`${LB} — член ${S}`, `У ${LB} нет своего SELECT на loan`, `Под ${LB}: loan читается`],
       ref: [`GRANT ${S} TO ${LB}`, `REVOKE SELECT ON library.loan FROM ${LB}`],
@@ -600,71 +639,65 @@ export function levels(D) {
     },
     {
       sup: true,
-      key: 'whoreads',
-      title: 'Кто читает книги',
-      lab: 'сверхсложный · права из каталога',
-      text: 'Какие роли получили право SELECT на таблицу book схемы library — кроме владельца postgres? Ответ — из каталога information_schema.role_table_grants (в нём столбцы grantee, table_schema, table_name, privilege_type): один столбец grantee, по алфавиту.',
-      q: 'Кому выдано чтение book?',
-      goals: ['Столбец grantee', 'Только SELECT на library.book, без postgres', 'По алфавиту'],
-      ask: `SELECT grantee FROM information_schema.role_table_grants WHERE table_schema = 'library' AND table_name = 'book' AND privilege_type = 'SELECT' AND grantee <> 'postgres' ORDER BY grantee`,
-      order: true,
-      names: true,
+      key: 'guest',
+      title: 'Новый сотрудник выдачи',
+      lab: 'сверхсложный · человек получает права группы',
+      text: `В выдачу пришёл стажёр. Заведите ему роль ${GS} со входом по паролю и дайте ровно те права, что у группы ${S}, — одной командой GRANT, ничего не выдавая ему напрямую. Под его ролью покажите: выдачи (loan) читаются, книги (book) — отказ.`,
+      q: 'Как быстро дать новому человеку права должности?',
+      goals: [`Роль ${GS}: вход по паролю`, `${GS} — член ${S}, своих прав нет`, 'Под ролью: loan — строки, book — отказ'],
+      ref: [`CREATE ROLE ${GS} LOGIN PASSWORD 'Gs-2026-x'`, `GRANT ${S} TO ${GS}`],
+      sol: [
+        `CREATE ROLE ${GS} LOGIN PASSWORD 'Gs-2026-x'`,
+        `GRANT ${S} TO ${GS}`,
+        `\\c library ${GS}`,
+        'SELECT count(*) FROM loan',
+        'SELECT count(*) FROM book',
+      ],
+      check: 'tx',
       allow: ALLOW,
-      ok: 'Читатель и библиотекарь: право у каждого выдано напрямую. Группа staff сюда не попала — ей выдан только loan.',
+      verify: async c => {
+        if (!(await roleExists(c, GS))) return null;
+        if (await direct(c, GS, 'loan')) return {fail: `SELECT на loan выдан стажёру напрямую — а нужно только членство в ${S}.`};
+        if (!(await member(c, S, GS))) return {wait: `Роль есть. Сделайте её членом ${S}.`};
+        const T = c.trail.filter(x => x.kind === 'SELECT' && x.role === GS);
+        const yes = T.find(x => x.table === 'loan' && !x.code),
+          no = T.find(x => x.table === 'book' && x.code === '42501');
+        if (yes && no) return {ok: true, note: `${GS}: loan — через ${S} · book — permission denied`};
+        return {wait: `Права настроены. Под ${GS}: прочитайте loan и попробуйте book.`};
+      },
+      ok: 'Одна команда GRANT группа TO человек — и у стажёра ровно права должности, ни больше ни меньше.',
     },
     {
       sup: true,
-      key: 'canread',
-      title: 'Что может читатель',
-      lab: 'сверхсложный · has_table_privilege по всем таблицам',
-      text: `Для каждой таблицы схемы library: может ли роль ${R} прочитать её целиком? Столбцы tablename и can_read (true/false), по имени таблицы. Список таблиц — из pg_tables, ответ — функцией has_table_privilege.`,
-      q: 'Какие таблицы роль читает — и почему?',
-      goals: ['Столбцы: tablename, can_read', 'Все таблицы схемы library', 'По имени таблицы'],
-      ask: `SELECT tablename, has_table_privilege('${R}', 'library.' || tablename, 'SELECT') AS can_read FROM pg_tables WHERE schemaname = 'library' ORDER BY tablename`,
-      order: true,
-      names: true,
-      allow: ALLOW,
-      ok: 'book — своим правом, loan — через группу. author отобран, а reader открыт только по столбцам: целиком его роль не прочитает — функция отвечает false.',
-    },
-    {
-      sup: true,
-      key: 'defpriv',
-      title: 'Права для будущих таблиц',
-      lab: 'сверхсложный · ALTER DEFAULT PRIVILEGES',
-      text: `В схеме появится справочник жанров genre (id integer — первичный ключ pk_genre, name varchar(30) NOT NULL). Сделайте так, чтобы роль ${R} читала любые новые таблицы схемы сама, без отдельного GRANT на каждую: это права по умолчанию — ALTER DEFAULT PRIVILEGES IN SCHEMA … GRANT … ON TABLES TO … (пример — в справочнике). Затем создайте genre и докажите под ролью, что она читается.`,
-      q: 'Как выдать право на таблицы, которых ещё нет?',
-      goals: ['Права по умолчанию для новых таблиц схемы', 'Таблица genre', `Под ${R}: genre читается`],
+      key: 'genre',
+      title: 'Новая таблица — новое право',
+      lab: 'сверхсложный · таблица и права на неё',
+      text: `В схеме появляется справочник жанров: таблица genre (id integer — первичный ключ pk_genre, name varchar(30) NOT NULL). Создайте её и сделайте так, чтобы роль ${R} её читала. Докажите под ролью.`,
+      q: 'Получает ли роль права на новую таблицу сама?',
+      goals: ['Таблица genre', `${R} читает genre`, 'Проверка под ролью'],
       ref: [
-        `ALTER DEFAULT PRIVILEGES IN SCHEMA library GRANT SELECT ON TABLES TO ${R}`,
         'CREATE TABLE genre (id integer CONSTRAINT pk_genre PRIMARY KEY, name varchar(30) NOT NULL)',
+        `GRANT SELECT ON library.genre TO ${R}`,
       ],
       sol: [
-        `ALTER DEFAULT PRIVILEGES IN SCHEMA library GRANT SELECT ON TABLES TO ${R}`,
         'CREATE TABLE genre (id integer CONSTRAINT pk_genre PRIMARY KEY, name varchar(30) NOT NULL)',
+        `GRANT SELECT ON library.genre TO ${R}`,
         `\\c library ${R}`,
         'SELECT count(*) FROM genre',
       ],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
-        const g = (await c.q(`SELECT to_regclass('library.genre') AS r`))[0].r;
-        const def = (
-          await c.q(
-            `SELECT 1 FROM pg_default_acl a JOIN pg_namespace n ON n.oid = a.defaclnamespace WHERE n.nspname = 'library' AND a.defaclobjtype = 'r' AND a.defaclacl::text LIKE '%${R}=r%'`,
-          )
-        ).length;
-        if (!g) return def ? {wait: 'Права по умолчанию настроены. Теперь создайте genre.'} : null;
-        if (!def)
-          return {
-            fail: 'genre создана, но права по умолчанию не настроены — значит, следующая таблица снова будет закрыта. Настраивать их нужно до создания таблицы.',
-          };
-        if (!(await priv(c, R, 'genre')))
-          return {fail: 'genre создана раньше, чем настроены права по умолчанию: на неё они не подействовали.'};
+        if (!(await c.q(`SELECT to_regclass('library.genre') AS r`))[0].r) return null;
         const s = c.trail.filter(x => x.kind === 'SELECT' && x.role === R && x.table === 'genre').pop();
-        if (!s) return {wait: `genre есть. Под ${R} прочитайте её.`};
-        return s.code ? {fail: `Под ролью отказ: ${s.msg}.`} : {ok: true, note: `ALTER DEFAULT PRIVILEGES · под ${R}: genre читается`};
+        if (!(await priv(c, R, 'genre')))
+          return s && s.code
+            ? {wait: `Отказ: на новую таблицу у ${R} прав нет — их выдают отдельно. Вернитесь под своё имя и выдайте.`}
+            : {wait: `genre создана. Теперь права для ${R}.`};
+        if (!s) return {wait: `Право выдано. Проверьте под ${R}.`};
+        return s.code ? {fail: `Под ролью отказ: ${s.msg}.`} : {ok: true, note: `genre · ${R} читает`};
       },
-      ok: 'Права по умолчанию применяются к каждой новой таблице, которую postgres создаёт в схеме library: GRANT на неё СУБД выдала сама.',
+      ok: 'Новая таблица появляется без прав для других ролей: каждое право выдаёт владелец — даже если роль читает все соседние таблицы.',
     },
     {
       sup: true,
@@ -691,35 +724,41 @@ export function levels(D) {
     },
     {
       sup: true,
-      key: 'limit',
-      title: 'Вход с ограничениями',
-      lab: 'сверхсложный · CONNECTION LIMIT и VALID UNTIL',
-      text: `Читательский вход по роли ${R}: не больше двух сеансов одновременно и только до 31 декабря 2026 года. Настройте это у самой роли, не создавая новую: ALTER ROLE … CONNECTION LIMIT … VALID UNTIL '…' (пример — в справочнике).`,
-      q: 'Какие ограничения входа хранятся у роли?',
-      goals: ['Не больше двух сеансов', 'Срок — до 2026-12-31'],
-      ref: [`ALTER ROLE ${R} CONNECTION LIMIT 2 VALID UNTIL '2026-12-31'`],
+      key: 'kick',
+      title: 'Ушёл из выдачи',
+      lab: 'сверхсложный · исключить из группы',
+      text: `Роль ${R} больше не работает в выдаче. Исключите её из группы ${S} (не трогая саму группу) и докажите под ролью, что выдачи (loan) она больше не читает, а книги (book) — по-прежнему читает.`,
+      q: 'Как отобрать сразу все права должности?',
+      goals: [`${R} — не член ${S}`, `Группа ${S} на месте`, 'Под ролью: loan — отказ, book — строки'],
+      ref: [`REVOKE ${S} FROM ${R}`],
+      sol: [`REVOKE ${S} FROM ${R}`, `\\c library ${R}`, 'SELECT count(*) FROM loan', 'SELECT count(*) FROM book'],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
-        const r = (await c.q(`SELECT rolconnlimit AS n, rolvaliduntil::date::text AS d FROM pg_roles WHERE rolname = '${R}'`))[0];
-        if (!r) return {fail: `Роли ${R} нет — её нужно было изменить, а не удалять.`};
-        const lim = r.n === 2,
-          till = r.d === '2026-12-31';
-        if (lim && till) return {ok: true, note: 'CONNECTION LIMIT 2 · VALID UNTIL 2026-12-31'};
-        if (r.n === -1 && !r.d) return null;
-        return {wait: `Сейчас: ${r.n === -1 ? 'сеансов — без ограничения' : 'сеансов — ' + r.n}, срок — ${r.d || 'бессрочно'}.`};
+        if (!(await roleExists(c, S))) return {fail: `Группа ${S} удалена — а нужно исключить из неё одного человека.`};
+        if (await member(c, S, R)) return null;
+        const T = c.trail.filter(x => x.kind === 'SELECT' && x.role === R);
+        const no = T.find(x => x.table === 'loan' && x.code === '42501'),
+          yes = T.find(x => x.table === 'book' && !x.code);
+        if (no && yes) return {ok: true, note: `REVOKE ${S} FROM ${R} · loan — отказ · book — читается`};
+        return {wait: `${R} исключена. Проверьте под ней: loan — отказ, book — читается.`};
       },
-      ok: 'Оба ограничения — свойства роли: после 31 декабря пароль перестанет действовать, а третий одновременный вход СУБД не пустит.',
+      ok: 'REVOKE группа FROM человек — и все права должности ушли разом, а его собственные права остались.',
     },
     {
       sup: true,
       key: 'dropstaff',
       title: 'Группа больше не нужна',
       lab: 'сверхсложный · DROP ROLE с правами',
-      text: `Группу ${S} упраздняют: удалите роль. Библиотекарь при этом должен по-прежнему читать выдачи. С первой попытки СУБД, скорее всего, откажет — прочитайте почему и вспомните REVOKE (или DROP OWNED BY — в справочнике).`,
+      text: `Группу ${S} упраздняют: удалите роль. Библиотекарь при этом должен по-прежнему читать выдачи (сейчас он читает их через группу). С первой попытки СУБД откажет — прочитайте, что ей мешает.`,
       q: 'Почему роль с правами не удаляется сразу?',
       goals: [`Роли ${S} нет`, `${LB} читает loan`, `${R} и ${LB} на месте`],
-      ref: [`DROP OWNED BY ${S}`, `DROP ROLE ${S}`, `GRANT SELECT ON library.loan TO ${LB}`],
+      ref: [
+        `REVOKE SELECT ON library.loan FROM ${S}`,
+        `REVOKE USAGE ON SCHEMA library FROM ${S}`,
+        `DROP ROLE ${S}`,
+        `GRANT SELECT ON library.loan TO ${LB}`,
+      ],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
@@ -729,21 +768,34 @@ export function levels(D) {
           ? {ok: true, note: `DROP ROLE ${S} · ${LB} читает loan`}
           : {wait: `Группы нет — и вместе с ней ${LB} потерял чтение выдач. Верните ему право.`};
       },
-      ok: 'Роль удаляется, только когда на неё ничего не ссылается: права отбирают (REVOKE или DROP OWNED BY), потом DROP ROLE. Членство в группе исчезает вместе с ней.',
+      ok: 'Роль удаляется, только когда у неё не осталось прав: сначала REVOKE всё, что ей выдано, потом DROP ROLE. Членство в группе исчезает вместе с ней.',
     },
     {
       sup: true,
-      key: 'summary',
-      title: 'Сводка прав читателя',
-      lab: 'сверхсложный · права одной строкой на таблицу',
-      text: `Сводка прав роли ${R} по таблицам схемы library — из information_schema.role_table_grants: table_name и privileges — права одной строкой через запятую с пробелом, по алфавиту: склеивает строки группы функция string_agg(столбец, ', ' ORDER BY столбец). Таблицы — по имени. Права на отдельные столбцы в этот каталог не входят.`,
-      q: 'Какие права на таблицы у читателя остались?',
-      goals: ['Столбцы: table_name, privileges', 'Одна строка на таблицу', 'Права — по алфавиту через «, »'],
-      ask: `SELECT table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges FROM information_schema.role_table_grants WHERE grantee = '${R}' AND table_schema = 'library' GROUP BY table_name ORDER BY table_name`,
-      order: true,
-      names: true,
+      key: 'audit',
+      title: 'Терминал выдачи закрыт',
+      lab: 'сверхсложный · найти и отобрать право',
+      text: `Терминал выдачи, который работал под ролью ${R}, списан. Найдите через \\dp, какое право на loan у неё ещё осталось, отберите его и докажите под ролью: записать выдачу (id 32, книга № ${nb}, читатель № ${nr}, дата '2026-10-22') больше нельзя.`,
+      q: 'Какие права на loan остались у роли?',
+      goals: ['\\dp — права на loan', `У ${R} нет прав на loan`, 'Под ролью: INSERT в loan — отказ'],
+      ref: [`REVOKE INSERT ON library.loan FROM ${R}`],
+      sol: [
+        '\\dp',
+        `REVOKE INSERT ON library.loan FROM ${R}`,
+        `\\c library ${R}`,
+        `INSERT INTO loan (id, book_id, reader_id, taken) VALUES (32, ${nb}, ${nr}, '2026-10-22')`,
+      ],
+      check: 'tx',
       allow: ALLOW,
-      ok: 'Права одной роли на каждую таблицу — одной строкой: string_agg собирает их из строк каталога, как count(*) считает строки группы.',
+      verify: async c => {
+        const ins = c.trail.find(x => x.kind === 'INSERT' && x.role === R && x.table === 'loan');
+        if (ins && !ins.code) return {fail: 'Выдача записалась — право INSERT у роли ещё есть.'};
+        if (await priv(c, R, 'loan', 'INSERT')) return null;
+        return ins && ins.code === '42501'
+          ? {ok: true, note: 'REVOKE INSERT · под ролью INSERT — permission denied'}
+          : {wait: 'Право отобрано. Проверьте под ролью: запишите выдачу — должен быть отказ.'};
+      },
+      ok: 'Права, которые больше не нужны, отбирают сразу: \\dp показывает, что выдано, REVOKE — убирает.',
     },
   ];
 }

@@ -166,15 +166,7 @@ export const ROLE_REF = [
     'CREATE ROLE crew_staff NOLOGIN;\nGRANT SELECT ON crewdb.base TO crew_staff;\nGRANT crew_staff TO crew_reader;',
   ],
   ['Закрыть и открыть вход', 'ALTER ROLE crew_reader NOLOGIN;\nALTER ROLE crew_reader LOGIN;'],
-  ['Права на все таблицы схемы сразу', 'GRANT SELECT ON ALL TABLES IN SCHEMA crewdb TO crew_reader;'],
-  ['Права для таблиц, которых ещё нет', 'ALTER DEFAULT PRIVILEGES IN SCHEMA crewdb\n  GRANT SELECT ON TABLES TO crew_reader;'],
-  ['Ограничения входа', "ALTER ROLE crew_reader CONNECTION LIMIT 3 VALID UNTIL '2027-06-30';"],
-  ['Удалить роль, у которой есть права', 'DROP OWNED BY crew_staff;   -- отобрать все её права\nDROP ROLE crew_staff;'],
-  [
-    'Права из каталога',
-    "SELECT grantee, table_name, privilege_type\nFROM information_schema.role_table_grants\nWHERE table_schema = 'crewdb';\nSELECT has_table_privilege('crew_reader', 'crewdb.crew', 'SELECT');",
-  ],
-  ['Склеить значения группы в строку', "SELECT city, string_agg(name, ', ' ORDER BY name)\nFROM crew GROUP BY city;"],
+  ['Исключить из группы', 'REVOKE crew_staff FROM crew_reader;'],
 ];
 export const DUMP_REF = [
   ['Копия схемы в файл (командная строка)', 'pg_dump -U postgres -d crewdb -n crewdb -f kopiya.sql'],
