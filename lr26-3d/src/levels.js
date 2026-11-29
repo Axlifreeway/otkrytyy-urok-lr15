@@ -1,7 +1,8 @@
 // ЛР-26 · «Оконные функции: итоги, места и соседи без группировки» — row_number, итог рядом со строкой (OVER ()),
 // PARTITION BY, доля в процентах, окно в WHERE — отказ, первые N в каждой группе, rank и dense_rank, накопительный
 // итог, lag и lead, first_value, ntile, окно поверх GROUP BY, окно с именем, скользящая рамка ROWS, контрольный —
-// две новинки каждого автора. После контрольного — 10 сверхсложных: запрос по условию словами, без подсказок.
+// две новинки каждого автора. После контрольного — 10 сверхсложных без подсказок: приёмы обычных уровней с одним
+// новым поворотом (чаще всего — PARTITION BY там, где в обычном уровне его не было).
 // Ответ сверяется с результатом эталонного запроса (как в ЛР-15–19); порядок строк важен — в условии всегда сказано,
 // как разрешить равенство (обычно — по id), иначе нумерация строк не однозначна.
 
@@ -28,8 +29,7 @@ export function levels(D) {
   const R2 = D.RD.filter(r => D.LN.filter(l => l.reader_id === r.id).length >= 2),
     RX = R2[D.seed % R2.length];
   const TOP2 = `SELECT a.full_name AS author, t.title, t.year, t.n FROM (SELECT author_id, title, year, row_number() OVER (PARTITION BY author_id ORDER BY year DESC, id) AS n FROM book) t JOIN author a ON a.id = t.author_id WHERE t.n <= 2 ORDER BY author, t.n`;
-  const RANKV =
-    'SELECT a.full_name AS author, sum(b.pages) AS pages_total, dense_rank() OVER (ORDER BY sum(b.pages) DESC) AS place FROM book b JOIN author a ON a.id = b.author_id GROUP BY a.id, a.full_name';
+  const RANKV = 'SELECT title, pages, rank() OVER (ORDER BY pages DESC) AS place FROM book';
   return [
     // ═══════════════════════════════ часть 1 · окно: строки не схлопываются
     {
@@ -362,16 +362,16 @@ export function levels(D) {
     {
       sup: true,
       key: 'firstloan',
-      title: 'Первый читатель книги',
-      lab: 'сверхсложный · первая строка в группе с соединением',
-      text: 'Для каждой книги, которую хоть раз выдавали, — её первая выдача (по дате, при равной — по id): title, reader (имя читателя), taken. Порядок: title.',
-      q: 'Кто первым взял каждую книгу?',
-      goals: ['Столбцы: title, reader, taken', 'По одной строке на книгу', 'Порядок: title'],
-      ask: 'SELECT b.title, r.full_name AS reader, t.taken FROM (SELECT book_id, reader_id, taken, row_number() OVER (PARTITION BY book_id ORDER BY taken, id) AS n FROM loan) t JOIN book b ON b.id = t.book_id JOIN reader r ON r.id = t.reader_id WHERE t.n = 1 ORDER BY b.title',
-      must: OVER,
+      title: 'Первая выдача читателя',
+      lab: 'сверхсложный · первая строка в каждой группе',
+      text: 'Для каждого читателя — его первая выдача (по дате, при равной — по id): reader_id, taken, book_id. Порядок: reader_id.',
+      q: 'С какой книги начал каждый читатель?',
+      goals: ['Столбцы: reader_id, taken, book_id', 'По одной строке на читателя', 'Порядок: reader_id'],
+      ask: 'SELECT reader_id, taken, book_id FROM (SELECT reader_id, taken, book_id, row_number() OVER (PARTITION BY reader_id ORDER BY taken, id) AS n FROM loan) t WHERE n = 1 ORDER BY reader_id',
+      must: fn('row_number', 'первую выдачу в группе даёт row_number() OVER (PARTITION BY … ORDER BY …) и n = 1 снаружи.'),
       order: true,
       names: true,
-      ok: 'row_number() внутри книги, n = 1 — первая выдача; соединения дали название и имя.',
+      ok: 'Как в уровне «Три самые толстые у каждого», только n = 1: номер — в подзапросе, отбор — снаружи.',
     },
     {
       sup: true,
@@ -389,24 +389,28 @@ export function levels(D) {
     },
     {
       sup: true,
-      key: 'maxgap',
-      title: 'Самый долгий перерыв',
-      lab: 'сверхсложный · lag, затем группировка',
-      text: 'Для каждого читателя, у которого не меньше двух выдач, — самый долгий перерыв между соседними выдачами в днях: reader (имя) и max_gap. Порядок: max_gap по убыванию, затем reader.',
-      q: 'Как найти максимум разностей соседних строк?',
-      goals: ['Столбцы: reader, max_gap', 'Перерыв — между соседними выдачами читателя (по дате, затем id)', 'Порядок: max_gap ↓, reader'],
-      ask: 'SELECT r.full_name AS reader, max(t.gap) AS max_gap FROM (SELECT reader_id, taken - lag(taken) OVER (PARTITION BY reader_id ORDER BY taken, id) AS gap FROM loan) t JOIN reader r ON r.id = t.reader_id WHERE t.gap IS NOT NULL GROUP BY r.id, r.full_name ORDER BY max_gap DESC, reader',
-      must: fn('lag', 'перерыв между соседними выдачами — через lag(taken) OVER (PARTITION BY … ORDER BY …).'),
+      key: 'bookrank',
+      title: 'Место книги у автора',
+      lab: 'сверхсложный · места внутри группы',
+      text: 'Места книг по толщине внутри каждого автора: author_id, title, pages, place — dense_rank, у самой толстой книги автора place = 1. Порядок: author_id, place, title.',
+      q: 'Какая книга у автора самая толстая?',
+      goals: [
+        'Столбцы: author_id, title, pages, place',
+        'place — dense_rank() внутри автора по pages ↓',
+        'Порядок: author_id, place, title',
+      ],
+      ask: 'SELECT author_id, title, pages, dense_rank() OVER (PARTITION BY author_id ORDER BY pages DESC) AS place FROM book ORDER BY author_id, place, title',
+      must: fn('dense_rank', 'место без пропусков — dense_rank() OVER (PARTITION BY … ORDER BY …).'),
       order: true,
       names: true,
-      ok: 'Сначала окно — перерывы, потом GROUP BY — максимум. У читателя с одной выдачей перерывов нет: его строка — только с NULL, она отброшена.',
+      ok: 'dense_rank с PARTITION BY: места считаются заново у каждого автора.',
     },
     {
       sup: true,
       key: 'decade',
       title: 'Место десятилетия',
       lab: 'сверхсложный · окно по группам-выражениям',
-      text: 'Десятилетия выпуска (1960, 1970, …): decade, books — сколько книг, place — место по числу книг (rank, больше — выше). Порядок: place, decade.',
+      text: 'Десятилетия выпуска (1960, 1970, …; десятилетие — year / 10 * 10): decade, books — сколько книг, place — место по числу книг (rank, больше — выше). Порядок: place, decade.',
       q: 'Какое десятилетие в фонде самое богатое?',
       goals: ['Столбцы: decade, books, place', 'decade — год, округлённый вниз до десятков', 'Порядок: place, decade'],
       ask: 'SELECT year / 10 * 10 AS decade, count(*) AS books, rank() OVER (ORDER BY count(*) DESC) AS place FROM book GROUP BY year / 10 * 10 ORDER BY place, decade',
@@ -417,17 +421,17 @@ export function levels(D) {
     },
     {
       sup: true,
-      key: 'cumshare',
-      title: 'Половина всех страниц',
-      lab: 'сверхсложный · накопительная доля',
-      text: 'Десять самых толстых книг (при равной толщине — по id): title, pages и cum_pct — какой процент всех страниц фонда набран этой и всеми более толстыми книгами, с одним знаком после запятой.',
-      q: 'Сколько самых толстых книг дают заметную долю фонда?',
-      goals: ['Столбцы: title, pages, cum_pct', 'cum_pct — накопительно от толстых, к сумме всех страниц', '10 строк: pages ↓, id'],
-      ask: 'SELECT title, pages, round(100.0 * sum(pages) OVER (ORDER BY pages DESC, id) / sum(pages) OVER (), 1) AS cum_pct FROM book ORDER BY pages DESC, id LIMIT 10',
-      must: OVER,
+      key: 'runloans',
+      title: 'Выдачи читателя по счёту',
+      lab: 'сверхсложный · накопительный счёт в группе',
+      text: 'Для каждой выдачи — id, reader_id, taken и so_far: какая это по счёту выдача у этого читателя (по дате, при равной — по id). Порядок: reader_id, taken, id.',
+      q: 'Как вести накопительный счёт отдельно для каждого?',
+      goals: ['Столбцы: id, reader_id, taken, so_far', 'so_far — накопительно внутри читателя', 'Порядок: reader_id, taken, id'],
+      ask: 'SELECT id, reader_id, taken, count(*) OVER (PARTITION BY reader_id ORDER BY taken, id) AS so_far FROM loan ORDER BY reader_id, taken, id',
+      must: [{re: /\bpartition\s+by\b/i, msg: 'счёт отдельно для каждого читателя — PARTITION BY reader_id внутри OVER.'}],
       order: true,
       names: true,
-      ok: 'Два окна в одном выражении: накопительная сумма делится на сумму по всем строкам. LIMIT срабатывает после окон — итог считается по всему фонду.',
+      ok: 'Накопительный счёт из уровня «Накопительный счёт» плюс PARTITION BY: у каждого читателя он начинается с 1.',
     },
     {
       sup: true,
@@ -448,51 +452,50 @@ export function levels(D) {
       key: 'rankview',
       title: 'Рейтинг — представлением',
       lab: 'сверхсложный · окно внутри VIEW',
-      text: 'Сохраните рейтинг авторов представлением v_author_rank: author (имя), pages_total (страниц всего) и place — место по pages_total без пропусков (dense_rank). Только авторы с книгами.',
+      text: 'Сохраните места книг по толщине представлением v_book_rank: title, pages и place — rank() по pages от толстых к тонким.',
       q: 'Можно ли сохранить окно в представлении?',
-      goals: ['v_author_rank: author, pages_total, place', 'place — dense_rank по сумме страниц', 'Только авторы с книгами'],
-      ref: [`CREATE VIEW v_author_rank AS ${RANKV}`],
+      goals: ['v_book_rank: title, pages, place', 'place — rank() по pages по убыванию', 'Все книги'],
+      ref: [`CREATE VIEW v_book_rank AS ${RANKV}`],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
         const cols = (
           await c.q(
-            `SELECT a.attname AS c FROM pg_attribute a WHERE a.attrelid = to_regclass('library.v_author_rank') AND a.attnum > 0 ORDER BY a.attnum`,
+            `SELECT a.attname AS c FROM pg_attribute a WHERE a.attrelid = to_regclass('library.v_book_rank') AND a.attnum > 0 ORDER BY a.attnum`,
           )
         ).map(r => r.c);
         if (!cols.length) return null;
-        if (cols.join() !== 'author,pages_total,place')
-          return {fail: `Столбцы v_author_rank: ${cols.join(', ')}, а нужны author, pages_total, place.`};
-        const got = await c.q('SELECT author, pages_total, place FROM library.v_author_rank'),
+        if (cols.join() !== 'title,pages,place') return {fail: `Столбцы v_book_rank: ${cols.join(', ')}, а нужны title, pages, place.`};
+        const got = await c.q('SELECT title, pages, place FROM library.v_book_rank'),
           exp = await c.q(RANKV);
         return bag(got) === bag(exp)
-          ? {ok: true, note: `v_author_rank · ${got.length} авторов`}
+          ? {ok: true, note: `v_book_rank · ${got.length} книг`}
           : {
-              fail: `В v_author_rank ${got.length} строк, а должно быть ${exp.length}${got.length === exp.length ? ' — но места или суммы другие' : ''}.`,
+              fail: `В v_book_rank ${got.length} строк, а должно быть ${exp.length}${got.length === exp.length ? ' — но места другие' : ''}.`,
             };
       },
-      ok: 'Представление хранит запрос с окном целиком: места пересчитываются при каждом обращении.',
+      ok: 'Представление хранит запрос с окном целиком: места пересчитываются при каждом обращении — как в ЛР-25.',
     },
     {
       sup: true,
-      key: 'lastval',
-      title: 'Ловушка last_value',
-      lab: 'сверхсложный · рамка до конца окна',
-      text: `Книги автора № ${AZ.id} по году (при равном годе — по id): year, title и newest — название его самой новой книги, в каждой строке одно и то же. Посчитайте newest именно функцией last_value — и проверьте, что в каждой строке стоит действительно последняя книга. Если нет — дело в рамке окна (в справочнике есть рамка до конца окна).`,
-      q: 'Почему last_value «не видит» последнюю строку?',
-      goals: ['Столбцы: year, title, newest', 'newest — last_value(title), одинаковый во всех строках', 'Порядок: год, id'],
-      ask: `SELECT year, title, last_value(title) OVER (ORDER BY year, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS newest FROM book WHERE author_id = ${AZ.id} ORDER BY year, id`,
-      must: fn('last_value', 'по условию — именно last_value(title) OVER (…).'),
+      key: 'prevtitle',
+      title: 'Предыдущая книга автора',
+      lab: 'сверхсложный · lag внутри группы',
+      text: 'Для каждой книги — название предыдущей книги того же автора (по году, при равном году — по id): author_id, year, title, prev_title. Порядок: author_id, год, id.',
+      q: 'Как взять соседа только внутри своей группы?',
+      goals: ['Столбцы: author_id, year, title, prev_title', 'prev_title — lag внутри автора', 'Порядок: author_id, год, id'],
+      ask: 'SELECT author_id, year, title, lag(title) OVER (PARTITION BY author_id ORDER BY year, id) AS prev_title FROM book ORDER BY author_id, year, id',
+      must: fn('lag', 'предыдущую книгу даёт lag(title) OVER (PARTITION BY … ORDER BY …).'),
       order: true,
       names: true,
-      ok: 'С ORDER BY рамка по умолчанию кончается на текущей строке — last_value возвращал саму строку. Рамка до UNBOUNDED FOLLOWING открывает окно до конца.',
+      ok: 'lag с PARTITION BY не заглядывает к чужому автору: у первой книги каждого автора prev_title пуст.',
     },
     {
       sup: true,
       key: 'month',
       title: 'Месяц к месяцу',
       lab: 'сверхсложный · lag поверх группировки',
-      text: "Выдачи по месяцам: month (в виде '2026-09'), loans — сколько выдач, delta — на сколько больше или меньше, чем в предыдущем месяце. Порядок — по month.",
+      text: "Выдачи по месяцам: month (в виде '2026-09' — to_char(taken, 'YYYY-MM')), loans — сколько выдач, delta — на сколько больше или меньше, чем в предыдущем месяце. Порядок — по month.",
       q: 'Как сравнить итог группы с предыдущей группой?',
       goals: ['Столбцы: month, loans, delta', "month — to_char(taken, 'YYYY-MM')", 'delta = loans − loans прошлого месяца'],
       ask: "SELECT to_char(taken, 'YYYY-MM') AS month, count(*) AS loans, count(*) - lag(count(*)) OVER (ORDER BY to_char(taken, 'YYYY-MM')) AS delta FROM loan GROUP BY to_char(taken, 'YYYY-MM') ORDER BY month",

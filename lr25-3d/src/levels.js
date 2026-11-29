@@ -1,8 +1,8 @@
 // ЛР-25 · «Представления: сохранённый запрос как интерфейс пользователя» — CREATE VIEW, запросы к представлению,
 // CREATE OR REPLACE и его пределы, представление над представлением и зависимости, право только на представление
 // (роль не видит таблицу), изменение данных через простое представление, WITH CHECK OPTION, материализованное
-// представление и REFRESH, контрольный — рабочее место выдачи. После контрольного — 10 сверхсложных: представление
-// по условию словами, без подсказок.
+// представление и REFRESH, контрольный — рабочее место выдачи. После контрольного — 10 сверхсложных без подсказок:
+// те же приёмы по условию словами — только то, что было в обычных уровнях, с одним новым поворотом.
 // Представление появляется в дереве объектов (Schemas → library → Views), \dv — список, \d имя — столбцы и запрос.
 
 const ALLOW = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP', 'ALTER', 'GRANT', 'REVOKE', 'REFRESH', 'SET', 'RESET'];
@@ -60,8 +60,7 @@ export function levels(D) {
   const newT = `New Arrival ${(D.seed % 90) + 10}`;
   const P = 300 + 20 * (D.seed % 10); // «толстая» книга — больше P страниц
   const rid = (D.seed % 14) + 1,
-    newName = 'Vetrova Ya. Yu.',
-    phone = `+7 900 ${200 + (D.seed % 700)}-11-22`;
+    newName = 'Vetrova Ya. Yu.';
   // книга на руках дольше N дней: 21, а если таких в варианте нет — меньше
   const held = D.LN.filter(l => !l.returned).map(l => (Date.parse(DAY) - Date.parse(l.taken)) / 864e5);
   const N = [21, 14, 7, 3].find(n => held.some(d => d > n)) ?? 0;
@@ -75,8 +74,15 @@ export function levels(D) {
   const THICK = `SELECT id, title, author_id, pages FROM book WHERE pages > ${P}`;
   const DESK =
     'SELECT r.card, r.full_name AS reader, b.title, l.taken FROM loan l JOIN reader r ON r.id = l.reader_id JOIN book b ON b.id = l.book_id WHERE l.returned IS NULL';
-  const RSTATS =
-    'SELECT r.full_name AS reader, count(*) AS loans, count(*) FILTER (WHERE l.returned IS NULL) AS on_hand FROM loan l JOIN reader r ON r.id = l.reader_id GROUP BY r.id, r.full_name';
+  // сверхсложные
+  const RETURNED =
+    'SELECT r.full_name AS reader, b.title, l.taken, l.returned FROM loan l JOIN reader r ON r.id = l.reader_id JOIN book b ON b.id = l.book_id WHERE l.returned IS NOT NULL';
+  const BOOKLOANS = 'SELECT b.title, count(*) AS loans FROM loan l JOIN book b ON b.id = l.book_id GROUP BY b.id, b.title';
+  const RECENT = 'SELECT id, title, author_id, year, pages FROM book WHERE year >= 2000';
+  const rid2 = ((D.seed + 4) % 14) + 1,
+    name2 = 'Lisitsyna Yu. Ya.',
+    lb = D.BK[(D.seed * 7) % 60],
+    lr = ((D.seed + 5) % 14) + 1;
   // ход команд: индекс первой подходящей
   const at = (T, f, from = -1) => T.findIndex((x, i) => i > from && f(x));
   return [
@@ -511,33 +517,54 @@ export function levels(D) {
       ok: 'Рабочее место собрано: сотрудник видит одно окно с нужными столбцами и не видит таблиц, из которых оно собрано.',
     },
     // ═══════════════════════════════ сверхсложные: без подсказок, после контрольного
+    // Только то, что было в обычных уровнях (и в прошлых лабах: JOIN, GROUP BY, подзапрос) — с одним новым поворотом.
     {
       sup: true,
-      key: 'authors',
-      title: 'Все авторы',
-      lab: 'сверхсложный · представление с нулями',
-      text: 'Представление v_author_books: каждый автор — author (имя), country, books (число книг). В нём должны быть все авторы, в том числе те, у кого книг нет (у них books = 0).',
-      q: 'Как не потерять авторов без книг?',
-      goals: ['v_author_books: author, country, books', 'Все авторы из author', 'Без книг — 0'],
-      ref: [
-        'CREATE VIEW v_author_books AS SELECT a.full_name AS author, a.country, count(b.id) AS books FROM author a LEFT JOIN book b ON b.author_id = a.id GROUP BY a.id, a.full_name, a.country',
-      ],
+      key: 'returned',
+      title: 'Вернули',
+      lab: 'сверхсложный · представление по образцу',
+      text: 'Представление v_returned — выдачи, по которым книгу уже вернули: reader (имя читателя), title, taken и returned.',
+      q: 'Чем v_returned отличается от v_on_loan?',
+      goals: ['v_returned: reader, title, taken, returned', 'Только возвращённые'],
+      ref: [`CREATE VIEW v_returned AS ${RETURNED}`],
       check: 'tx',
       allow: ALLOW,
-      verify: c =>
-        sameView(
-          c,
-          'v_author_books',
-          ['author', 'country', 'books'],
-          'SELECT a.full_name AS author, a.country, count(b.id) AS books FROM author a LEFT JOIN book b ON b.author_id = a.id GROUP BY a.id, a.full_name, a.country',
-        ),
-      ok: 'LEFT JOIN сохранил всех авторов, а count(b.id) не считает пустые пары — у авторов без книг 0.',
+      verify: c => sameView(c, 'v_returned', ['reader', 'title', 'taken', 'returned'], RETURNED),
+      ok: 'То же соединение трёх таблиц, что в v_on_loan, — с обратным условием и ещё одним столбцом.',
+    },
+    {
+      sup: true,
+      key: 'bookloans',
+      title: 'Сколько раз выдавали',
+      lab: 'сверхсложный · представление с группировкой',
+      text: 'Представление v_book_loans: для каждой книги, которую хоть раз выдавали, — title и loans (сколько раз её выдавали).',
+      q: 'Какие книги берут чаще?',
+      goals: ['v_book_loans: title, loans', 'Только книги, которые выдавали'],
+      ref: [`CREATE VIEW v_book_loans AS ${BOOKLOANS}`],
+      check: 'tx',
+      allow: ALLOW,
+      verify: c => sameView(c, 'v_book_loans', ['title', 'loans'], BOOKLOANS),
+      ok: 'Группировка внутри представления: пользователь видит готовый счёт, а не строки выдач.',
+    },
+    {
+      sup: true,
+      key: 'popular',
+      title: 'Спрашивают не раз',
+      lab: 'сверхсложный · запрос к своему представлению',
+      text: 'По v_book_loans: книги, которые выдавали больше одного раза, — title и loans. Сначала самые читаемые, при равенстве — по названию.',
+      q: 'Какие книги брали повторно?',
+      goals: ['FROM v_book_loans', 'Только loans > 1', 'Порядок: loans по убыванию, title'],
+      ask: 'SELECT title, loans FROM v_book_loans WHERE loans > 1 ORDER BY loans DESC, title',
+      must: fromView('v_book_loans'),
+      order: true,
+      names: true,
+      ok: 'Счёт уже посчитан в представлении — снаружи остаётся обычный WHERE, без HAVING.',
     },
     {
       sup: true,
       key: 'never',
       title: 'Ни разу не выдавали',
-      lab: 'сверхсложный · представление с NOT EXISTS',
+      lab: 'сверхсложный · представление «кого нет»',
       text: 'Представление v_never_loaned — книги, которых нет ни в одной выдаче: title и author (имя автора).',
       q: 'Какие книги не спрашивают?',
       goals: ['v_never_loaned: title, author', 'Только книги без выдач'],
@@ -553,123 +580,115 @@ export function levels(D) {
           ['title', 'author'],
           'SELECT b.title, a.full_name AS author FROM book b JOIN author a ON a.id = b.author_id WHERE NOT EXISTS (SELECT 1 FROM loan l WHERE l.book_id = b.id)',
         ),
-      ok: 'Подзапрос живёт внутри представления — и пересчитывается при каждом обращении: выдали книгу — она из списка ушла.',
+      ok: 'NOT EXISTS (или LEFT JOIN … IS NULL) — внутри представления. Выдали книгу — она из списка ушла сама.',
     },
     {
       sup: true,
-      key: 'rstats',
-      title: 'Карточка читателя',
-      lab: 'сверхсложный · два счёта в одной группе',
-      text: 'Представление v_reader_stats — читатели, у которых были выдачи: reader (имя), loans (сколько выдач всего), on_hand (сколько книг сейчас не вернул). Посчитать в группе только часть строк можно так: count(*) FILTER (WHERE условие).',
-      q: 'Как в одной группе посчитать и все выдачи, и невозвращённые?',
-      goals: ['v_reader_stats: reader, loans, on_hand', 'Только читатели с выдачами'],
-      ref: [`CREATE VIEW v_reader_stats AS ${RSTATS}`],
+      key: 'top',
+      title: 'Пятёрка самых читаемых',
+      lab: 'сверхсложный · представление с порядком и LIMIT',
+      text: 'Представление v_top_books — пять книг, которые выдавали чаще всего: title и loans. При равном числе — по названию.',
+      q: 'Можно ли сохранить в представлении «первые пять»?',
+      goals: ['v_top_books: title, loans', 'Пять книг: loans по убыванию, затем title'],
+      ref: [`CREATE VIEW v_top_books AS ${BOOKLOANS} ORDER BY loans DESC, b.title LIMIT 5`],
       check: 'tx',
       allow: ALLOW,
-      verify: c => sameView(c, 'v_reader_stats', ['reader', 'loans', 'on_hand'], RSTATS),
-      ok: 'count(*) — все выдачи группы, count(*) FILTER (WHERE …) (или sum(CASE …)) — только подходящие.',
-    },
-    {
-      sup: true,
-      key: 'busy',
-      title: 'Больше всех на руках',
-      lab: 'сверхсложный · представление над v_reader_stats',
-      text: 'Представление v_busy_readers — по v_reader_stats: читатели (reader, on_hand), у которых на руках больше всего книг. Если таких несколько — все.',
-      q: 'Как найти максимум и всех, кто его набрал?',
-      goals: ['v_busy_readers: reader, on_hand', 'FROM v_reader_stats', 'Все, у кого on_hand — максимум'],
-      ref: [
-        'CREATE VIEW v_busy_readers AS SELECT reader, on_hand FROM v_reader_stats WHERE on_hand = (SELECT max(on_hand) FROM v_reader_stats)',
-      ],
-      check: 'tx',
-      allow: ALLOW,
-      verify: viewLevel(
-        'v_busy_readers',
-        ['reader', 'on_hand'],
-        `SELECT reader, on_hand FROM (${RSTATS}) t WHERE on_hand = (SELECT max(on_hand) FROM (${RSTATS}) u)`,
-        async c => (/v_reader_stats/.test(await viewDef(c, 'v_busy_readers')) ? null : {fail: 'Нужно построить по v_reader_stats.'}),
-      ),
-      ok: 'Подзапрос с max — внутри представления над представлением. Вернули книгу — список пересчитается сам.',
+      verify: c => sameView(c, 'v_top_books', ['title', 'loans'], `${BOOKLOANS} ORDER BY loans DESC, b.title LIMIT 5`),
+      ok: 'ORDER BY и LIMIT внутри представления решают, какие пять строк в нём окажутся.',
     },
     {
       sup: true,
       key: 'recent',
-      title: 'Год не назад',
-      lab: 'сверхсложный · CHECK OPTION на UPDATE',
-      text: 'Представление v_recent — id, title, year книг 2000 года и новее; через него нельзя сделать книгу старше 2000 года. Создайте его и докажите отказом: через v_recent поставьте любой его книге 1999 год.',
-      q: 'Работает ли CHECK OPTION на UPDATE?',
-      goals: ['v_recent: id, title, year', 'Только year >= 2000', 'UPDATE на 1999 через v_recent — отказ'],
-      ref: ['CREATE VIEW v_recent AS SELECT id, title, year FROM book WHERE year >= 2000 WITH CHECK OPTION'],
+      title: 'Полка новинок',
+      lab: 'сверхсложный · CHECK OPTION ещё раз',
+      text: `Полка новинок — представление v_recent: id, title, author_id, year, pages книг 2000 года и новее; старую книгу через него записать нельзя. Создайте его и докажите отказом: через v_recent вставьте книгу id 105, «Old Atlas», автор № ${AX.id}, 1999 год, 150 страниц.`,
+      q: 'Как полка не пускает чужие книги?',
+      goals: ['v_recent: id, title, author_id, year, pages', 'Только year >= 2000', 'INSERT книги 1999 года через v_recent — отказ'],
+      ref: [`CREATE VIEW v_recent AS ${RECENT} WITH CHECK OPTION`],
       sol: [
-        'CREATE VIEW v_recent AS SELECT id, title, year FROM book WHERE year >= 2000 WITH CHECK OPTION',
-        'UPDATE v_recent SET year = 1999 WHERE id = 101',
+        `CREATE VIEW v_recent AS ${RECENT} WITH CHECK OPTION`,
+        `INSERT INTO v_recent (id, title, author_id, year, pages) VALUES (105, 'Old Atlas', ${AX.id}, 1999, 150)`,
       ],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
-        if (c.trail.some(x => x.kind === 'UPDATE' && x.table === 'v_recent' && !x.code && x.n > 0))
-          return {fail: 'Книга стала старше 2000 года через v_recent — у представления нет WITH CHECK OPTION.'};
-        const r = await sameView(c, 'v_recent', ['id', 'title', 'year'], 'SELECT id, title, year FROM book WHERE year >= 2000');
+        if (c.trail.some(x => x.kind === 'INSERT' && x.table === 'v_recent' && !x.code))
+          return {fail: 'Книга 1999 года прошла через v_recent — у представления нет WITH CHECK OPTION.'};
+        const r = await sameView(c, 'v_recent', ['id', 'title', 'author_id', 'year', 'pages'], RECENT);
         if (!r || !r.ok) return r;
-        if ((await checkOpt(c, 'v_recent')) === 'NONE') return {fail: 'v_recent без WITH CHECK OPTION — через него можно испортить год.'};
-        return c.trail.some(x => x.kind === 'UPDATE' && x.table === 'v_recent' && x.code === '44000')
-          ? {ok: true, note: 'v_recent · UPDATE на 1999 — отказ 44000'}
-          : {wait: 'Представление готово. Теперь попробуйте поставить книге 1999 год через v_recent.'};
+        if ((await checkOpt(c, 'v_recent')) === 'NONE')
+          return {fail: 'v_recent без WITH CHECK OPTION — старую книгу через него записать можно.'};
+        return c.trail.some(x => x.kind === 'INSERT' && x.table === 'v_recent' && x.code === '44000')
+          ? {ok: true, note: 'v_recent · INSERT книги 1999 года — отказ 44000'}
+          : {wait: 'Представление готово. Теперь вставьте через него книгу 1999 года.'};
       },
-      ok: 'CHECK OPTION проверяет и INSERT, и UPDATE: строка, которая после изменения выпадет из представления, не пройдёт.',
+      ok: 'Тот же сторож, что на полке толстых книг: строка, которую представление не покажет, через него не запишется.',
     },
     {
       sup: true,
-      key: 'phone',
-      title: 'Телефон — только через окно',
-      lab: 'сверхсложный · права на столбец представления',
-      text: `Стойка регистрации обновляет телефоны — только через представление v_reader_phone (id, full_name, phone) и только телефон. Создайте его, выдайте ${R} нужные права и докажите под ролью: телефон читателя № ${rid} через v_reader_phone меняется на '${phone}', а UPDATE самой reader — отказ.`,
-      q: 'Как разрешить менять один столбец и только через представление?',
+      key: 'roleupd',
+      title: 'Стойке разрешили править',
+      lab: 'сверхсложный · право UPDATE на представление',
+      text: `Стойка регистрации (${R}) теперь сама исправляет фамилии — но только через v_reader_public. Выдайте нужное право и докажите под ролью: через v_reader_public имя читателя № ${rid2} меняется на '${name2}', а UPDATE самой reader — отказ.`,
+      q: 'Какое право нужно, чтобы менять данные через представление?',
       goals: [
-        'v_reader_phone: id, full_name, phone',
-        `${R}: читать v_reader_phone, менять — только phone`,
-        'Под ролью: через представление — да, reader — нет',
+        `${R}: UPDATE на v_reader_public`,
+        `Под ролью: через представление — читатель № ${rid2} изменён`,
+        'Под ролью: UPDATE reader — отказ',
       ],
-      ref: [
-        'CREATE VIEW v_reader_phone AS SELECT id, full_name, phone FROM reader',
-        `GRANT SELECT, UPDATE (phone) ON library.v_reader_phone TO ${R}`,
-      ],
+      ref: [`GRANT UPDATE ON library.v_reader_public TO ${R}`],
       sol: [
-        'CREATE VIEW v_reader_phone AS SELECT id, full_name, phone FROM reader',
-        `GRANT SELECT, UPDATE (phone) ON library.v_reader_phone TO ${R}`,
+        `GRANT UPDATE ON library.v_reader_public TO ${R}`,
         `\\c library ${R}`,
-        `UPDATE v_reader_phone SET phone = '${phone}' WHERE id = ${rid}`,
-        `UPDATE reader SET phone = '${phone}' WHERE id = ${rid}`,
+        `UPDATE v_reader_public SET full_name = '${name2}' WHERE id = ${rid2}`,
+        `UPDATE reader SET full_name = '${name2}' WHERE id = ${rid2}`,
       ],
       check: 'tx',
       allow: ALLOW,
       verify: async c => {
-        const r = await sameView(c, 'v_reader_phone', ['id', 'full_name', 'phone'], 'SELECT id, full_name, phone FROM reader');
-        if (!r) return null;
-        if (!r.ok) return r;
-        const cp = async (col, p) =>
-          (await c.q(`SELECT has_column_privilege('${R}', 'library.v_reader_phone', '${col}', '${p}') AS ok`))[0].ok;
-        if (await cp('full_name', 'UPDATE'))
-          return {fail: 'Роль может менять через представление и имя — право UPDATE нужно только на phone.'};
         const T = c.trail.filter(x => x.kind === 'UPDATE' && x.role === R);
-        const yes = T.find(x => x.table === 'v_reader_phone' && !x.code && x.n === 1),
+        const yes = T.find(x => x.table === 'v_reader_public' && !x.code && x.n === 1),
           no = T.find(x => x.table === 'reader' && x.code === '42501');
-        if (yes && no) return {ok: true, note: 'через v_reader_phone — UPDATE 1 · reader — permission denied'};
-        if (!(await cp('phone', 'UPDATE')) || !(await cp('id', 'SELECT')))
-          return {wait: 'Представление готово. Выдайте роли права на него.'};
-        return {
-          wait: yes
-            ? 'Через представление — прошло. Теперь под ролью попробуйте UPDATE самой reader.'
-            : `Под ролью смените телефон читателя № ${rid} через v_reader_phone.`,
-        };
+        const can = (await c.q(`SELECT has_table_privilege('${R}', 'library.v_reader_public', 'UPDATE') AS ok`))[0].ok;
+        if (yes && no) return {ok: true, note: 'через v_reader_public — UPDATE 1 · reader — permission denied'};
+        if (!can) return T.length ? {wait: 'Под ролью отказ: права UPDATE на представление ещё нет — выдайте его под своим именем.'} : null;
+        if (yes) return {wait: 'Через представление — прошло. Теперь под ролью попробуйте UPDATE самой reader.'};
+        if (no) return {wait: `Таблица закрыта — верно. Теперь через v_reader_public исправьте читателя № ${rid2}.`};
+        return {wait: `Право выдано. Под ${R} исправьте имя через v_reader_public.`};
       },
-      ok: 'Роль меняет только телефон и только через окно: права на сам reader у неё нет, а представление пишет в таблицу с правами владельца.',
+      ok: 'Право UPDATE выдано на окно, а не на таблицу: роль правит фамилии через представление, но саму reader не трогает.',
+    },
+    {
+      sup: true,
+      key: 'onloanrole',
+      title: 'Ещё одно окно для стойки',
+      lab: 'сверхсложный · право на представление ещё раз',
+      text: `Стойке регистрации (${R}) нужно и окно «Книги на руках» — v_on_loan, но не сама таблица выдач. Выдайте право и докажите под ролью: v_on_loan читается, loan — отказ.`,
+      q: 'Что откроет роли право на v_on_loan?',
+      goals: [`${R}: SELECT на v_on_loan`, 'Под ролью: v_on_loan — строки', 'Под ролью: loan — отказ'],
+      ref: [`GRANT SELECT ON library.v_on_loan TO ${R}`],
+      sol: [`GRANT SELECT ON library.v_on_loan TO ${R}`, `\\c library ${R}`, 'SELECT count(*) FROM v_on_loan', 'SELECT count(*) FROM loan'],
+      check: 'tx',
+      allow: ALLOW,
+      verify: async c => {
+        if ((await c.q(`SELECT has_table_privilege('${R}', 'library.loan', 'SELECT') AS ok`))[0].ok)
+          return {fail: 'Роль получила SELECT на саму loan — а должна видеть только представление.'};
+        const T = c.trail.filter(x => x.kind === 'SELECT' && x.role === R);
+        const yes = T.find(x => x.table === 'v_on_loan' && !x.code),
+          no = T.find(x => x.table === 'loan' && x.code === '42501');
+        if (yes && no) return {ok: true, note: 'v_on_loan — читается · loan — permission denied'};
+        const can = (await c.q(`SELECT has_table_privilege('${R}', 'library.v_on_loan', 'SELECT') AS ok`))[0].ok;
+        if (!can) return T.length ? {wait: 'Под ролью отказ: права на v_on_loan ещё нет — выдайте его под своим именем.'} : null;
+        return {wait: `Право выдано. Под ${R}: v_on_loan — читается, loan — отказ.`};
+      },
+      ok: 'Каждое окно открывают отдельным GRANT: роль видит книги на руках, но не всю таблицу выдач.',
     },
     {
       sup: true,
       key: 'addcol',
       title: 'Страна автора в каталоге',
-      lab: 'сверхсложный · дописать столбец при зависимых',
-      text: 'В каталоге нужна и страна автора: добавьте в v_catalog столбец country так, чтобы зависимые представления (v_author_stats и сводка mv_author_stats) остались на месте.',
+      lab: 'сверхсложный · дописать столбец',
+      text: 'В каталоге нужна и страна автора: допишите в v_catalog столбец country (после pages). Зависимые представления (v_author_stats и mv_author_stats) должны остаться на месте.',
       q: 'Куда можно добавить столбец, не ломая зависимых?',
       goals: ['v_catalog: title, author, year, pages, country', 'v_author_stats и mv_author_stats — на месте'],
       ref: [
@@ -688,67 +707,34 @@ export function levels(D) {
                 fail: 'Зависимые представления пропали — значит, v_catalog удаляли вместе с ними (CASCADE). Столбец можно было дописать в конец.',
               },
       ),
-      ok: 'Дописать столбец в конец CREATE OR REPLACE может даже тогда, когда на представлении держатся другие.',
+      ok: 'Как на уровне «Дописать столбец»: CREATE OR REPLACE добавляет в конец — даже когда на представлении держатся другие.',
     },
     {
       sup: true,
-      key: 'rename',
-      title: 'Новое имя — права те же',
-      lab: 'сверхсложный · ALTER VIEW … RENAME',
-      text: `Представление v_reader_public переименовали в документации в v_readers. Переименуйте его в базе и докажите под ролью ${R}, что новое имя читается без новых GRANT.`,
-      q: 'Что происходит с правами при переименовании?',
-      goals: ['v_readers вместо v_reader_public', `Под ${R}: SELECT из v_readers — строки`],
-      ref: ['ALTER VIEW v_reader_public RENAME TO v_readers'],
-      sol: ['ALTER VIEW v_reader_public RENAME TO v_readers', `\\c library ${R}`, 'SELECT count(*) FROM v_readers'],
-      check: 'tx',
-      allow: ALLOW,
-      verify: async c => {
-        if (!(await viewCols(c, 'v_readers')).length) return null;
-        if ((await viewCols(c, 'v_reader_public')).length)
-          return {wait: 'v_readers есть, но и v_reader_public осталось — нужно переименовать, а не создать второе.'};
-        if (c.trail.some(x => x.kind === 'GRANT'))
-          return {fail: 'Новый GRANT не нужен: права переезжают вместе с представлением. Проверьте без него.'};
-        const s = c.trail.filter(x => x.kind === 'SELECT' && x.role === R && x.table === 'v_readers').pop();
-        if (!s) return {wait: `Переименовано. Теперь под ${R} прочитайте v_readers.`};
-        return s.code ? {fail: `Под ролью отказ: ${s.msg}.`} : {ok: true, note: 'ALTER VIEW … RENAME · права на месте'};
-      },
-      ok: 'Права выданы объекту, а не имени: после RENAME роль читает v_readers так же, как раньше v_reader_public.',
-    },
-    {
-      sup: true,
-      key: 'catalog',
-      title: 'Представления из каталога',
-      lab: 'сверхсложный · information_schema',
-      text: 'Сколько столбцов в каждом обычном представлении схемы library? Столбцы view_name и cols, по имени представления. Материализованные не считаются. Ответ — из каталога: information_schema.views (table_schema, table_name) — список представлений, information_schema.columns — их столбцы, как у таблиц.',
-      q: 'Какие представления есть в схеме?',
-      goals: ['Столбцы: view_name, cols', 'Только обычные представления library', 'По имени'],
-      ask: "SELECT table_name AS view_name, count(*) AS cols FROM information_schema.columns WHERE table_schema = 'library' AND table_name IN (SELECT table_name FROM information_schema.views WHERE table_schema = 'library') GROUP BY table_name ORDER BY table_name",
-      order: true,
-      names: true,
-      allow: ALLOW,
-      ok: 'information_schema.views знает представления, information_schema.columns — их столбцы, как у таблиц. Материализованных в views нет — они в pg_matviews.',
-    },
-    {
-      sup: true,
-      key: 'top',
-      title: 'Пятёрка самых читаемых',
-      lab: 'сверхсложный · представление с порядком и LIMIT',
-      text: 'Представление v_top_books — пять книг, которые выдавали чаще всего: title и loans (число выдач). При равном числе — по названию.',
-      q: 'Можно ли сохранить в представлении «первые пять»?',
-      goals: ['v_top_books: title, loans', 'Пять книг: loans по убыванию, затем title'],
+      key: 'mvloans',
+      title: 'Сохранённый счёт выдач',
+      lab: 'сверхсложный · материализованное ещё раз',
+      text: `Счёт выдач смотрят часто — сохраните его: материализованное представление mv_book_loans как SELECT * FROM v_book_loans. Затем запишите выдачу: id 31, книга № ${lb.id} («${lb.title}»), читатель № ${lr}, дата '${DAY}' — и сделайте так, чтобы в mv_book_loans число выдач этой книги стало верным.`,
+      q: 'Когда сохранённый счёт догонит настоящий?',
+      goals: ['mv_book_loans', 'Новая выдача', `В mv_book_loans у «${lb.title}» — верное число`],
       ref: [
-        'CREATE VIEW v_top_books AS SELECT b.title, count(*) AS loans FROM loan l JOIN book b ON b.id = l.book_id GROUP BY b.id, b.title ORDER BY loans DESC, b.title LIMIT 5',
+        'CREATE MATERIALIZED VIEW mv_book_loans AS SELECT * FROM v_book_loans',
+        `INSERT INTO loan (id, book_id, reader_id, taken) VALUES (31, ${lb.id}, ${lr}, '${DAY}')`,
+        'REFRESH MATERIALIZED VIEW mv_book_loans',
       ],
       check: 'tx',
       allow: ALLOW,
-      verify: c =>
-        sameView(
-          c,
-          'v_top_books',
-          ['title', 'loans'],
-          'SELECT b.title, count(*) AS loans FROM loan l JOIN book b ON b.id = l.book_id GROUP BY b.id, b.title ORDER BY loans DESC, b.title LIMIT 5',
-        ),
-      ok: 'ORDER BY и LIMIT внутри представления решают, какие пять строк в нём окажутся. Изменять данные через такое представление нельзя.',
+      verify: async c => {
+        if (!(await c.q(`SELECT 1 FROM pg_matviews WHERE schemaname = 'library' AND matviewname = 'mv_book_loans'`)).length) return null;
+        if (!c.trail.some(x => x.kind === 'INSERT' && x.table === 'loan' && !x.code))
+          return {wait: 'mv_book_loans есть. Теперь запишите выдачу.'};
+        const m = (await c.q(`SELECT loans::int AS n FROM library.mv_book_loans WHERE title = '${lb.title}'`))[0],
+          v = (await c.q(`SELECT loans::int AS n FROM library.v_book_loans WHERE title = '${lb.title}'`))[0];
+        return m && v && m.n === v.n
+          ? {ok: true, note: `«${lb.title}»: в mv_book_loans — ${m.n}`}
+          : {wait: `Выдача записана, а в mv_book_loans у «${lb.title}» всё ещё ${m ? m.n : 'нет строки'}.`};
+      },
+      ok: 'Сохранённый счёт догоняет настоящий только после REFRESH MATERIALIZED VIEW.',
     },
   ];
 }

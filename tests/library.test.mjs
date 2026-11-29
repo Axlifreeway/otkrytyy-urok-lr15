@@ -506,9 +506,12 @@ test('ЛР-25: представления по цепочке; ответы не
     assert.equal(L.filter(l => l.sup).length, 10);
     const got = await chain(D, L, ['42501', '44000']);
     for (const l of L.filter(l => l.ask)) assert.ok(got[l.key].rows.length > 0, `${s} ${l.key}: пустой ответ`);
+    // сверхсложные — без каталогов и новых конструкций
+    for (const l of L.filter(l => l.sup))
+      assert.ok(!/information_schema|FILTER|RENAME/i.test((l.sol || l.ref || [l.ask]).join(' ')), l.key);
     for (const k of ['checkopt', 'recent']) assert.deepEqual(got[k].errs, ['44000'], `${s} ${k}: CHECK OPTION`);
     assert.deepEqual(got.asrole.errs, ['42501']);
-    assert.deepEqual(got.phone.errs, ['42501']);
+    for (const k of ['roleupd', 'onloanrole']) assert.deepEqual(got[k].errs, ['42501'], `${s} ${k}: таблица закрыта`);
     const n = async v => (await db.query(`SELECT count(*)::int AS n FROM library.${v}`)).rows[0].n;
     for (const v of [
       'v_catalog',
@@ -516,13 +519,13 @@ test('ЛР-25: представления по цепочке; ответы не
       'v_thick',
       'v_desk',
       'v_never_loaned',
-      'v_reader_stats',
-      'v_busy_readers',
+      'v_returned',
+      'v_book_loans',
+      'mv_book_loans',
       'v_recent',
       'v_top_books',
     ])
       assert.ok((await n(v)) > 0, `${s}: ${v} пусто`);
-    assert.equal(await n('v_author_books'), 40);
     assert.equal(await n('v_top_books'), 5);
   }
 });

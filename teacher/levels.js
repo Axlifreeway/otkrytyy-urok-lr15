@@ -321,16 +321,16 @@ window.LEVEL_NAMES = {
   "Через соединение — нельзя",
   "Сводка, которая хранится",
   "Рабочее место выдачи",
-  "Все авторы",
+  "Вернули",
+  "Сколько раз выдавали",
+  "Спрашивают не раз",
   "Ни разу не выдавали",
-  "Карточка читателя",
-  "Больше всех на руках",
-  "Год не назад",
-  "Телефон — только через окно",
+  "Пятёрка самых читаемых",
+  "Полка новинок",
+  "Стойке разрешили править",
+  "Ещё одно окно для стойки",
   "Страна автора в каталоге",
-  "Новое имя — права те же",
-  "Представления из каталога",
-  "Пятёрка самых читаемых"
+  "Сохранённый счёт выдач"
  ],
  "lr26": [
   "Номер по порядку",
@@ -354,15 +354,15 @@ window.LEVEL_NAMES = {
   "Толще предыдущей",
   "Две новинки каждого автора",
   "«Третья из пяти»",
-  "Первый читатель книги",
+  "Первая выдача читателя",
   "Толще своего среднего",
-  "Самый долгий перерыв",
+  "Место книги у автора",
   "Место десятилетия",
-  "Половина всех страниц",
+  "Выдачи читателя по счёту",
   "Через сколько взяли снова",
   "Рейтинг — представлением",
-  "Ловушка last_value",
+  "Предыдущая книга автора",
   "Месяц к месяцу"
  ]
 };
-window.LEVEL_KEYS = {"lr13":["board","board2","biz","eco","first","family","meal2","nulls","badmeal","bags","heavy","row6","school","group","dupid","newbag","hunt","lookup","final"],"lr14":["kids","rest","byear","window","rename","two","light","scale","atomic","noshow","cascade","setnull","restrict","dest","loyal","gold","soft","back","hunt","final"],"lr15":["star","cols","loyal","grams","eq","noteq","cmp","ge","range","inlist","notin","noyear","like","letter","order2","paren","null","distinct","meals","oldest","top","final"],"lr16":["links","owner","mybags","dest","city","weight","sorted","disc","cardbags","cross","three","dest3","leftall","empty","noflight","nobag","final"],"lr17":["count","sum","avg","nulls","minmax1","qty","uniq","bypizza","sumcour","minmax","byday","bydist","veg","transport","avgdist","having","havsum","busy","hotdays","wherehav","aggwhere","final"],"lr18":["aboveavg","maxrow","belowavg","minrow","firstday","biggroup","inlist","incond","bytransport","nophone","notexists","notin","unsold","quiet","sub2","join2","exists","corr","final"],"lr19":["menu","month","big","letter","nophone","named","one","total","per","twice","avgp","over","never","newest","veg","fleet","pickup","cheap","district","percour","months","check"],"lr20":["ins2","upd1","aim","del","qtyfix","phone","cancel","guarded","forget","txroll","txcommit","oops","swap","parent","abort","raise","sick","repeat","leave","cheapup","late","move","dropmenu","final"],"lr21":["ins3","fkfail","noyear","aim","thick","delnew","delref","delaim","newcard","twocol","reauthor","addcol","addnull","genre","dropcol","fix","ckloan","txdel","return","txerr","final"],"lr22":["small","fill","pk","nonkey","range","byauthor","join","report","guess3","limit","sort","group","combo","decade","twoids","most","keyrange","join3","guess3b","final","orcond","estmiss","having","offset","rewrite","joinagg","keyset","notloaned","topthick","readers"],"lr23":["before","create","order","likeidx","onlyidx","func","exprix","fk","multi","multiord","list","uniq","uniqfail","pages","bitmapor","wide","after","size","extra","final","maxpages","newest","ordermulti","lowerlike","dupidx","partial","choose","uniqisbn","covering","sizes"],"lr24":["role","grant","dp","asrole","who","deny","revoke","check","colgrant","colcheck","updcol","insgrant","group","member","lock","dump","rename","restore","again","final","librarian","libcheck","libcols","viagroup","guest","genre","dump2","kick","dropstaff","audit"],"lr25":["first","use","bygroup","live","readers","onloan","overdue","replace","replacefail","stats","dropfail","grantview","asrole","updview","thick","leak","checkopt","noupd","matview","final","authors","never","rstats","busy","recent","phone","addcol","rename","catalog","top"],"lr26":["rownum","total","part","share","wherefail","top3","rank","dense","running","runsum","lag","lead","firstval","ntile","aggwin","pct","named","moving","thicker","final","nth","firstloan","above","maxgap","decade","cumshare","again","rankview","lastval","month"]};
+window.LEVEL_KEYS = {"lr13":["board","board2","biz","eco","first","family","meal2","nulls","badmeal","bags","heavy","row6","school","group","dupid","newbag","hunt","lookup","final"],"lr14":["kids","rest","byear","window","rename","two","light","scale","atomic","noshow","cascade","setnull","restrict","dest","loyal","gold","soft","back","hunt","final"],"lr15":["star","cols","loyal","grams","eq","noteq","cmp","ge","range","inlist","notin","noyear","like","letter","order2","paren","null","distinct","meals","oldest","top","final"],"lr16":["links","owner","mybags","dest","city","weight","sorted","disc","cardbags","cross","three","dest3","leftall","empty","noflight","nobag","final"],"lr17":["count","sum","avg","nulls","minmax1","qty","uniq","bypizza","sumcour","minmax","byday","bydist","veg","transport","avgdist","having","havsum","busy","hotdays","wherehav","aggwhere","final"],"lr18":["aboveavg","maxrow","belowavg","minrow","firstday","biggroup","inlist","incond","bytransport","nophone","notexists","notin","unsold","quiet","sub2","join2","exists","corr","final"],"lr19":["menu","month","big","letter","nophone","named","one","total","per","twice","avgp","over","never","newest","veg","fleet","pickup","cheap","district","percour","months","check"],"lr20":["ins2","upd1","aim","del","qtyfix","phone","cancel","guarded","forget","txroll","txcommit","oops","swap","parent","abort","raise","sick","repeat","leave","cheapup","late","move","dropmenu","final"],"lr21":["ins3","fkfail","noyear","aim","thick","delnew","delref","delaim","newcard","twocol","reauthor","addcol","addnull","genre","dropcol","fix","ckloan","txdel","return","txerr","final"],"lr22":["small","fill","pk","nonkey","range","byauthor","join","report","guess3","limit","sort","group","combo","decade","twoids","most","keyrange","join3","guess3b","final","orcond","estmiss","having","offset","rewrite","joinagg","keyset","notloaned","topthick","readers"],"lr23":["before","create","order","likeidx","onlyidx","func","exprix","fk","multi","multiord","list","uniq","uniqfail","pages","bitmapor","wide","after","size","extra","final","maxpages","newest","ordermulti","lowerlike","dupidx","partial","choose","uniqisbn","covering","sizes"],"lr24":["role","grant","dp","asrole","who","deny","revoke","check","colgrant","colcheck","updcol","insgrant","group","member","lock","dump","rename","restore","again","final","librarian","libcheck","libcols","viagroup","guest","genre","dump2","kick","dropstaff","audit"],"lr25":["first","use","bygroup","live","readers","onloan","overdue","replace","replacefail","stats","dropfail","grantview","asrole","updview","thick","leak","checkopt","noupd","matview","final","returned","bookloans","popular","never","top","recent","roleupd","onloanrole","addcol","mvloans"],"lr26":["rownum","total","part","share","wherefail","top3","rank","dense","running","runsum","lag","lead","firstval","ntile","aggwin","pct","named","moving","thicker","final","nth","firstloan","above","bookrank","decade","runloans","again","rankview","prevtitle","month"]};
