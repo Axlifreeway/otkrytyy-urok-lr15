@@ -6,7 +6,8 @@ set -eu
 SRC=${LABS_SRC:-/opt/labs-src}            # клон репозитория (git clone … /opt/labs-src)
 WWW=${LABS_WWW:-/var/www/labs}
 BRANCH=${LABS_BRANCH:-main}
-PARTS="airport pizza lr13-3d lr14-3d lr15-3d lr16-3d lr17-3d lr18-3d lr19-3d lr20-3d lr21-3d lr22-3d lr23-3d lr24-3d library labs teacher common vendor"
+# 3D-лабы — все папки lr*-3d (отбираются после git reset ниже): новая лаба выкладывается сама, список править не нужно
+PARTS_FIXED="airport pizza library labs teacher common vendor"
 DB=${LABS_DB:-/opt/labsrv/labs.db}
 BAK=${LABS_BAK:-/opt/labsrv/backups}
 KEEP=${LABS_KEEP:-30}
@@ -32,6 +33,7 @@ OLD=${LABS_OLD:-$(git rev-parse HEAD)}
 git reset -q --hard "$NEW"
 # сам скрипт обновился — дальше работает уже новая версия (иначе выложится старый список PARTS)
 [ -z "${LABS_OLD:-}" ] && ! git diff --quiet "$OLD" "$NEW" -- server/deploy.sh && LABS_OLD=$OLD exec "$0"
+PARTS="$PARTS_FIXED $(ls -d lr[0-9]*-3d)"
 # каждую папку — копией рядом и подменой одним переименованием: студенты не увидят полувыложенную лабу
 for d in $PARTS; do
   rm -rf "$WWW/.$d.new" "$WWW/.$d.old"

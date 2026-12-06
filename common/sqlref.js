@@ -206,18 +206,10 @@ export const WINDOW_REF = [
     'Итог рядом с каждой строкой',
     'SELECT name, age,\n  avg(age) OVER () AS avg_all,\n  count(*) OVER (PARTITION BY city) AS in_city\nFROM crew;   -- строк столько же, сколько в crew',
   ],
-  ['Места: rank и dense_rank', 'rank()       OVER (ORDER BY age DESC)  -- 1, 1, 3\ndense_rank() OVER (ORDER BY age DESC)  -- 1, 1, 2'],
+  ['Номер внутри группы', 'row_number() OVER (PARTITION BY city ORDER BY age, id)   -- в каждом городе — с 1'],
+  ['Места: rank', 'rank() OVER (ORDER BY age DESC)   -- равные делят место: 1, 1, 3'],
   ['Накопительный итог', 'SELECT id, age,\n  sum(age) OVER (ORDER BY id) AS so_far\nFROM crew;'],
-  [
-    'Соседняя строка: lag и lead',
-    'SELECT name, age,\n  lag(age)  OVER (ORDER BY age) AS prev,\n  lead(age) OVER (ORDER BY age) AS next\nFROM crew;',
-  ],
-  [
-    'first_value и рамка окна',
-    'first_value(name) OVER (PARTITION BY city ORDER BY age)\navg(age) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)',
-  ],
-  ['ntile — на равные группы', 'ntile(4) OVER (ORDER BY age)   -- 1, 1, 2, 2, 3, 3, 4, 4'],
-  ['Окно с именем', 'SELECT name, row_number() OVER w, sum(age) OVER w\nFROM crew\nWINDOW w AS (PARTITION BY city ORDER BY age);'],
+  ['Предыдущая строка: lag', 'SELECT name, age,\n  lag(age) OVER (ORDER BY age, id) AS prev\nFROM crew;   -- у первой строки prev — NULL'],
   [
     'Первые N в каждой группе — через подзапрос',
     'SELECT city, name FROM (\n  SELECT city, name,\n    row_number() OVER (PARTITION BY city ORDER BY age DESC) AS n\n  FROM crew\n) t\nWHERE n <= 2;   -- в WHERE самого запроса окна ещё нет',
